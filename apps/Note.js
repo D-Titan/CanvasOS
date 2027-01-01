@@ -1,67 +1,84 @@
 window.CanvasApps['Note'] = `
-const { useState, useEffect } = React;
+const { useState, useEffect, useRef } = React;
 
-function useDebounce(value, delay) {
-    const [debouncedValue, setDebouncedValue] = useState(value);
+const TINTS = [
+    { id: 'surface', bg: 'var(--zb-surface)', dot: 'var(--zb-border-strong)', label: 'Stone' },
+    { id: 'yellow', bg: 'var(--zb-yellow-soft)', dot: 'var(--zb-yellow)', label: 'Wood' },
+    { id: 'accent', bg: 'var(--zb-accent-soft)', dot: 'var(--zb-accent)', label: 'Water' },
+    { id: 'green', bg: 'var(--zb-green-soft)', dot: 'var(--zb-green)', label: 'Moss' },
+    { id: 'magenta', bg: 'var(--zb-magenta-soft)', dot: 'var(--zb-magenta)', label: 'Blossom' },
+    { id: 'red', bg: 'var(--zb-red-soft)', dot: 'var(--zb-red)', label: 'Rose' }
+];
+
+const NoteApp = ({ data, onUpdate, title }) => {
+    const [text, setText] = useState((data && typeof data.content === 'string') ? data.content : '');
+    const [tintId, setTintId] = useState((data && data.tint) || 'yellow');
+    const [confirmClear, setConfirmClear] = useState(false);
+    const onUpdateRef = useRef(onUpdate);
+    onUpdateRef.current = onUpdate;
+
     useEffect(() => {
-        const handler = setTimeout(() => { setDebouncedValue(value); }, delay);
-        return () => clearTimeout(handler);
-    }, [value, delay]);
-    return debouncedValue;
-}
+        const t = setTimeout(() => {
+            if (onUpdateRef.current) onUpdateRef.current({ content: text, tint: tintId });
+        }, 250);
+        return () => clearTimeout(t);
+    }, [text, tintId]);
 
-const NoteApp = ({ data, onUpdate, instanceId, title }) => {
-    const colors = ['bg-amber-100', 'bg-blue-100', 'bg-green-100', 'bg-pink-100', 'bg-purple-100', 'bg-white'];
-    const [localContent, setLocalContent] = useState(data?.content || '');
-    const debouncedContent = useDebounce(localContent, 500);
-    
-    // Sync with external data updates (like when a local file is opened)
-    useEffect(() => { 
-        if (data?.content !== undefined) {
-            setLocalContent(data.content); 
-        }
-    }, [data?.content]);
+    useEffect(() => {
+        if (data && data.fileData && !text) setText(data.fileData);
+    }, [data && data.fileData]);
 
-    // Send data back up to OS state
-    useEffect(() => { 
-        if (debouncedContent !== data?.content) {
-            onUpdate({ content: debouncedContent }); 
-        }
-    }, [debouncedContent]);
-    
-    // The App autonomously handles its own file downloading
-    const handleDownload = (e) => {
-        e.stopPropagation();
-        const fileName = title || \`note-\${Date.now()}\`;
-        const blob = new Blob([localContent], { type: 'text/plain' }); 
-        const url = URL.createObjectURL(blob); 
-        const a = document.createElement('a'); 
-        a.href = url; 
-        const finalName = fileName.toLowerCase().endsWith('.txt') ? fileName : fileName + '.txt';
-        a.download = finalName; 
-        a.click(); 
-        URL.revokeObjectURL(url);
+    const tint = TINTS.find(t => t.id === tintId) || TINTS[1];
+    const words = text.trim() ? text.trim().split(/\\s+/).length : 0;
+
+    const download = () => {
+        const base = (title || 'note').replace(/\\.txt$/i, '') || 'note';
+        window.CanvasOS.downloadText(text, base + '.txt', 'text/plain;charset=utf-8');
+        window.CanvasOS.notify('Saved ' + base + '.txt', 'success');
+    };
+
+    const handleClear = () => {
+        if (!confirmClear) { setConfirmClear(true); setTimeout(() => setConfirmClear(false), 2500); return; }
+        setText(''); setConfirmClear(false);
+        window.CanvasOS.notify('Note cleared', 'info');
     };
 
     return (
-        <div className={\`flex flex-col h-full min-h-0 min-w-0 \${data?.color || 'bg-amber-100'} dark:text-slate-800 transition-colors duration-300\`}>
-            <div className="flex justify-between items-center p-1 sm:p-2 opacity-100 shrink-0">
-                <button onClick={handleDownload} className="p-1 sm:p-1.5 hover:bg-black/10 rounded-md text-slate-700 transition-colors flex items-center justify-center" title="Save Note">
-                    <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-                </button>
-                <div className="flex gap-1.5 items-center">
-                    {colors.map(c => ( 
-                        <button key={c} onClick={() => onUpdate({ color: c })} className={\`w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full border border-black/10 shadow-sm \${c}\`} /> 
+        <div className="flex flex-col h-full w-full bg-zb-surface text-zb-strong transition-colors" style={{ backgroundImage: 'linear-gradient(' + tint.bg + ', ' + tint.bg + ')' }}>
+            <header className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--zb-border-subtle)] shrink-0">
+                <div className="flex items-center gap-1.5">
+                    {TINTS.map(t => (
+                        <button
+                            key={t.id}
+                            onClick={() => setTintId(t.id)}
+                            title={t.label}
+                            className={'w-4 h-4 rounded-full border transition-transform hover:scale-110 ' + (tintId === t.id ? 'border-zb-strong scale-110' : 'border-black/20')}
+                            style={{ background: t.dot }}
+                        />
                     ))}
                 </div>
-            </div>
-            <textarea 
-                className="flex-1 min-h-0 w-full p-2.5 sm:p-4 pt-0 bg-transparent resize-none focus:outline-none font-medium text-slate-800 text-sm sm:text-base leading-relaxed placeholder-black/20" 
-                placeholder="Jot down something quick..." 
-                value={localContent} 
-                onChange={e => setLocalContent(e.target.value)} 
-                onMouseDown={e => e.stopPropagation()} 
+                <div className="flex items-center gap-1">
+                    <button onClick={() => window.CanvasOS.copyText(text, 'Note copied')} className="zb-btn zb-btn-ghost !h-7 !px-2 !text-[11px]" title="Copy">Copy</button>
+                    <button onClick={download} className="zb-btn zb-btn-ghost !h-7 !px-2 !text-[11px]" title="Download .txt">Save</button>
+                    {text && (
+                        <button onClick={handleClear} className={'zb-btn !h-7 !px-2 !text-[11px] ' + (confirmClear ? 'zb-btn-danger' : 'zb-btn-ghost')}>
+                            {confirmClear ? 'Tap again' : 'Clear'}
+                        </button>
+                    )}
+                </div>
+            </header>
+
+            <textarea
+                value={text}
+                onChange={e => setText(e.target.value)}
+                placeholder="Jot down a thought, snippet, or reminder..."
+                className="flex-1 min-h-0 w-full p-4 bg-transparent resize-none outline-none text-[14.5px] leading-[1.7] text-zb-strong placeholder:text-zb-muted/70"
             />
+
+            <footer className="flex items-center justify-between px-3 py-1 border-t border-[var(--zb-border-subtle)] text-[11px] font-mono text-zb-muted shrink-0">
+                <span>{tint.label}</span>
+                <span>{words} words · {text.length} chars</span>
+            </footer>
         </div>
     );
 };
